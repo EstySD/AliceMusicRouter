@@ -1,0 +1,49 @@
+#!/bin/sh
+# AliceSpotify plum v1
+root=/data/alicespotify-plum
+run=/tmp/alicespotify-plum
+umask 077
+export YAM_ROOT="$root" YAM_RUN="$run" YAM_ETC="$root/etc" YAM_VAR="$root/var"
+export GOMEMLIMIT=18MiB GOMAXPROCS=1
+cd "$root" || exit 0
+test -x bin/soloist-service && test -f hy.gz || exit 1
+test ! -L "$run" || exit 1
+mkdir -p "$run" || exit 1
+alive() {
+    pid=$(cat "$run/$1.pid" 2>/dev/null) || return 1
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    grep -Fq "$2" "/proc/$pid/cmdline" 2>/dev/null
+}
+case "$1" in
+    start)
+        alive monitor S98alicespotify && exit 0
+        gzip -dc hy.gz > "$run/hy.new" || exit 1
+        echo "01dc94b66fbe0b59e8ccfcc9884bf86436f705aa85d5ad91b41e4392edc2ac18  $run/hy.new" | sha256sum -c - || exit 1
+        chmod 700 "$run/hy.new" && mv "$run/hy.new" "$run/hy" || exit 1
+        setsid "$root/S98alicespotify" monitor </dev/null >"$run/monitor.log" 2>&1 &
+        ;;
+    monitor)
+        echo $$ > "$run/monitor.pid"
+        trap 'rm -f "$run/monitor.pid"; exit 0' TERM INT
+        while :; do
+            if ! alive hy /hy; then
+                "$run/hy" client -c "$root/hy.json" </dev/null >/dev/null 2>&1 &
+                echo $! > "$run/hy.pid"
+            fi
+            if [ "$(date +%Y)" -ge 2026 ] && pidof maind >/dev/null; then
+                if ! pidof soloist-bridge >/dev/null || ! kill -0 "$(cat var/horohi.soloist/soloist.pid 2>/dev/null)" 2>/dev/null; then
+                    sh bin/soloist-service start >"$run/start.log" 2>&1
+                fi
+            fi
+            sleep 15 &
+            wait $!
+        done
+        ;;
+    stop)
+        if alive monitor S98alicespotify; then kill "$pid"; sleep 1; fi
+        sh bin/soloist-service stop >/dev/null 2>&1
+        if alive hy /hy; then kill "$pid"; fi
+        if alive relay /vpn-only/relay; then kill "$pid"; fi
+        ;;
+    *) exit 2 ;;
+esac
