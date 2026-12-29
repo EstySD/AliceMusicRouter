@@ -138,7 +138,10 @@ do_action() {
                 sleep 0.1
                 tries=$((tries+1))
             done
-            sleep 0.2
+            if [ "$1" = play ] || [ "$1" = resume ]; then
+                . "$base/share/horohi.soloist/scripts/switch.sh" || return 1
+                wait_quiet || return 1
+            fi
             eligible && [ "$(cat "$run/request")" = "$3" ] || return 1 ;;
     esac
     "$client" "$1" "$2" >/dev/null 2>&1 || return 1

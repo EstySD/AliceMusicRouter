@@ -14,6 +14,7 @@ S98alicespotify alsa-check.c build-bridge.ps1 build.py fallback.h fastpcm.c heal
 package-ytm.py patch-spotify-search.py plum.h router.h router.sh service.sh
 spotify-alsa.conf spotify-filter.go spotify-filter_test.go spotify-guard.go spotify-guard.sh
 test-handoff.sh test-health.sh test_install.py video.go video_test.go release.py
+switch.sh patch-switch.py test-switch.sh
 """.split())
 blocked=re.compile(r'(?i)(?:[a-z]:[\\/](?:users|user|documents)[\\/]|[/]home/[^/\s]+/|'
                    r'-----BEGIN [A-Z ]*PRIVATE KEY|github_pat_[a-z0-9_]{20,}|gh[pousr]_[a-z0-9]{20,}|'

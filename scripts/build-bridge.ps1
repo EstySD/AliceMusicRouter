@@ -21,6 +21,9 @@ $helper='static int yt_household(const char *lower_buf) {'+$code.Substring($begi
 $code=$code.Replace('static void handle_voice_recognition(', $helper + "`n#include `"router.h`"`nstatic void handle_voice_recognition(")
 $code=$code -replace 'if \(use_yandex\(\)\) \{(?=\s+log_msg)', 'if (use_yandex()) { yt_route(lower_buf);'
 if (!$code.Contains('yt_route(lower_buf);')) {throw 'Routing hook missing'}
+$hook='else run_search_and_play(lower_buf);'
+if (!$code.Contains($hook)) {throw 'Missing local search hook'}
+$code=$code.Replace($hook,'else { replace_music(); run_search_and_play(lower_buf); }')
 $code=$code.Replace('plum_poll(quasar_fd);','plum_poll(quasar_fd); yt_confirm(quasar_fd);')
 [IO.File]::WriteAllText("$root/.local/plum.c",$code)
 & "$llvm/clang" --target=aarch64-linux-gnu -fuse-ld=lld -ffreestanding -O2 -nostdlib -static -fno-stack-protector -fno-builtin "-Wl,-s" "-I$src" "-I$PSScriptRoot" -o "$root/.local/soloist-bridge" "$root/.local/plum.c"

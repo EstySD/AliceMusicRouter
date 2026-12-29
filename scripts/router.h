@@ -1,6 +1,13 @@
 #define YT_DIR "/tmp/alicespotify-plum/youtube/"
 static char yt_request[24];
 static int64_t yt_deadline;
+static int64_t replace_started;
+static int replace_step;
+
+static void replace_music(void) {
+    replace_started=now_ms();
+    replace_step=0;
+}
 
 static int yt_ready(void) {
     if (voice_mode != VOICE_MODE_SPOTIFY || !use_yandex()) return 0;
@@ -33,6 +40,16 @@ static void yt_control(const char *action,const char *query) {
 }
 
 static void yt_confirm(int fd) {
+    if(replace_started && fd>=0){
+        int64_t now=now_ms();
+        int64_t age=now-replace_started;
+        if(now>=cancel_alice_until_ms || age>2000 || yandex_music_active)
+            replace_started=0;
+        else if(age>=(replace_step ? 1200 : 400)){
+            send_cancel_alice(fd);
+            if(++replace_step==2) replace_started=0;
+        }
+    }
     static int spotify_started;
     int playing=spotify_device_is_active && playback_status==1 && !yandex_music_active;
     if(!playing) spotify_started=0;
@@ -54,6 +71,7 @@ static void yt_confirm(int fd) {
            mem_equal(token,yt_request,count-1) && yt_ready()){
             if(spotify_device_is_active && playback_status==1) run_soloist_cmd("pause");
             trigger_alice_suppression(fd,1500);
+            replace_music();
             sys_unlink(YT_DIR "pending");
         }
     }

@@ -69,6 +69,8 @@ def build():
     lib=p/'lib64'
     scripts=p/'scripts'
     (scripts/'soloist-service.sh').rename(scripts/'soloist-original.sh')
+    run(sys.executable,src/'patch-switch.py',scripts/'request_state.sh')
+    shutil.copyfile(cache/'request_state.sh',scripts/'request_state.sh')
     run(sys.executable,src/'patch-spotify-search.py')
     run(sys.executable,src/'package-ytm.py')
     run('pwsh','-NoProfile','-File',src/'build-bridge.ps1')
@@ -78,6 +80,7 @@ def build():
         '-ffreestanding','-fno-stack-protector','-fPIC','-shared','-O2',src/'fastpcm.c',
         lib/'libasound.so.2.0.0',lib/'libc.so.6','-o',plugin)
     copies={
+        'switch.sh':scripts/'switch.sh',
         'S98alicespotify':stage/'S98alicespotify','service.sh':stage/'bin/soloist-service',
         'spotify-guard.sh':scripts/'soloist-service.sh','health.sh':stage/'health.sh',
         'spotify-alsa.conf':stage/'vpn-only/spotify-alsa.conf','router.sh':stage/'router/router.sh',
