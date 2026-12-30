@@ -74,7 +74,7 @@ def build():
     run(sys.executable,src/'patch-spotify-search.py')
     run(sys.executable,src/'package-ytm.py')
     run('pwsh','-NoProfile','-File',src/'build-bridge.ps1')
-    plugin=lib/'alsa-lib/libasound_module_pcm_fastpcm.so'
+    plugin=lib/'alsa-lib/libasound_module_pcm_singlepcm.so'
     run(Path(os.environ['LLVM_BIN'])/('clang.exe' if os.name=='nt' else 'clang'),
         '--target=aarch64-linux-gnu','-I'+str(cache),'-fuse-ld=lld','-nostdlib',
         '-ffreestanding','-fno-stack-protector','-fPIC','-shared','-O2',src/'fastpcm.c',
@@ -92,7 +92,7 @@ def build():
     for name,dest in [('soloist-bridge',p/'bin/soloist-bridge'),
                       ('search_and_play.sh',scripts/'search_and_play.sh'),('client.tgz',stage/'router/client.tgz')]:
         shutil.copyfile(cache/name,dest)
-    for name,dest in [('spotify-filter',p/'bin/spotify-filter'),('video',stage/'router/video'),
+    for name,dest in [('spotify-filter',p/'bin/spotify-filter'),('pcm-owner',stage/'vpn-only/pcm-owner'),
                       ('spotify-guard',stage/'vpn-only/relay')]:
         run('go','build','-buildvcs=false','-trimpath','-ldflags=-s -w','-o',dest,src/(name+'.go'),
             env=dict(os.environ,GOOS='linux',GOARCH='arm64',CGO_ENABLED='0'))

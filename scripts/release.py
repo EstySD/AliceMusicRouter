@@ -13,7 +13,8 @@ allowed.update('scripts/'+name for name in """
 S98alicespotify alsa-check.c build-bridge.ps1 build.py fallback.h fastpcm.c health.sh
 package-ytm.py patch-spotify-search.py plum.h router.h router.sh service.sh
 spotify-alsa.conf spotify-filter.go spotify-filter_test.go spotify-guard.go spotify-guard.sh
-test-handoff.sh test-health.sh test_install.py video.go video_test.go release.py
+test-handoff.sh test-health.sh test_install.py panel.py panel.html pcm-owner.go track-info.h release.py
+test-pcm-owner.sh test-switch-voice.py
 switch.sh patch-switch.py test-switch.sh
 """.split())
 blocked=re.compile(r'(?i)(?:[a-z]:[\\/](?:users|user|documents)[\\/]|[/]home/[^/\s]+/|'
@@ -25,8 +26,9 @@ blocked=re.compile(r'(?i)(?:[a-z]:[\\/](?:users|user|documents)[\\/]|[/]home/[^/
 def git(*args):
     return subprocess.check_output(['git',*args],cwd=root)
 
-def audit(name,content):
-    if name not in allowed or len(content)>90000 or b'\x00' in content:
+def audit(name,content,history=False):
+    legacy=history and name in {"scripts/video.go","scripts/video_test.go"}
+    if (name not in allowed and not legacy) or len(content)>90000 or b'\x00' in content:
         raise SystemExit('Unexpected file: '+name)
     if blocked.search(content.decode('utf8')):
         raise SystemExit('Inspect sensitive pattern: '+name)
@@ -40,7 +42,7 @@ def main():
         if identity!=expected+'|'+expected:
             raise SystemExit('Review commit metadata')
         for name in git('ls-tree','-r','--name-only',rev).decode().splitlines():
-            audit(name,git('show',rev+':'+name))
+            audit(name,git('show',rev+':'+name),history=True)
     out=root/'.local'/'release'
     out.mkdir(parents=True,exist_ok=True)
     path=out/'AliceMusicRouter-source.zip'

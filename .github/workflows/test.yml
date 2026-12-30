@@ -12,7 +12,7 @@ jobs:
       - run: |
           python3 scripts/test_install.py
           cd scripts
-          go test video.go video_test.go
+          GOOS=linux GOARCH=arm64 go build -o /tmp/pcm-owner pcm-owner.go
           go test spotify-filter.go spotify-filter_test.go
           GOOS=linux GOARCH=arm64 go build -o /tmp/relay spotify-guard.go
           for f in *.sh S98alicespotify; do sh -n "$f"; done

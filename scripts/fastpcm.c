@@ -29,12 +29,12 @@ static int finish(IO *io){pclose(io->private_data); free(io);return 0;}
 static const snd_pcm_ioplug_callback_t callbacks={
     .start=noop,.stop=noop,.pointer=pos,.transfer=push,.close=finish
 };
-char __snd_pcm_fastpcm_open_dlsym_pcm_001;
-int _snd_pcm_fastpcm_open(void **pcm,const char *name,void *root,void *conf,int stream,int mode){
+char __snd_pcm_singlepcm_open_dlsym_pcm_001;
+int _snd_pcm_singlepcm_open(void **pcm,const char *name,void *root,void *conf,int stream,int mode){
     if(stream) return -22;
     IO *io=calloc(1,sizeof(*io));
     if(!io) return -12;
-    io->private_data=popen("exec /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/aplay -q -t raw -D speakers -f S16_LE -c 2 -r 48000 --buffer-time=80000","we");
+    io->private_data=popen("exec /usr/bin/env -i PATH=/usr/bin:/bin GOMAXPROCS=1 /data/alicespotify-plum/vpn-only/pcm-owner","we");
     if(!io->private_data){free(io);return -5;}
     io->version=SND_PCM_IOPLUG_VERSION;
     io->name="Soloist native PCM";

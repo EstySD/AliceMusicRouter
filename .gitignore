@@ -26,3 +26,4 @@
 **/*.pem
 **/*.key
 **/*.json
+!/scripts/panel.html

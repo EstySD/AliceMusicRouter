@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alice · Станция Лайт 2</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101115;color:#f7f6fc;font:16px 'Segoe UI',sans-serif}
+main{max-width:760px;margin:6vh auto;padding:20px}header,.row,form{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:26px}header strong{font-size:21px}small,.muted,label{color:#aaaab9;font-size:14px}
+section{padding:26px;background:#1d1e25;border-radius:26px;margin:14px 0}
+.player{background:linear-gradient(125deg,#382c58,#231f31);text-align:center}
+.disc{width:142px;aspect-ratio:1;border-radius:50%;margin:12px auto 22px;background:radial-gradient(circle,#241d36 4%,#e0c1ff 5% 19%,transparent 20%),repeating-radial-gradient(circle,transparent 0 3px,#ffffff0d 4px 5px),conic-gradient(#101015,#393546,#101015,#262631,#101015);box-shadow:0 10px 24px #10092080}
+h1{font-size:27px;margin:8px 0;overflow-wrap:anywhere}p{margin:6px 0 18px;color:#cbc2dd}
+button,input{font:inherit;color:inherit;border:0;border-radius:16px;padding:14px;background:#33343e}
+button{cursor:pointer;font-weight:600}button:hover{filter:brightness(1.2)}button:disabled{opacity:.55;cursor:default}
+.primary{background:#d6b7ff;color:#261742}.controls{display:flex;justify-content:center;align-items:center;gap:16px;margin:22px 0}
+.controls button{border-radius:50%;width:48px;height:48px;display:grid;place-items:center;padding:0}
+.controls .primary{width:64px;height:64px}svg{width:24px;fill:currentColor}input{min-width:0;flex:1}
+input[type=range]{accent-color:#d6b7ff;padding:0}output{min-width:44px;text-align:right}
+form{margin:12px 0}#status{color:#98e6bb}#msg{color:#f2c99f}#source{color:#dac4fd;letter-spacing:1px}
+progress{width:100%;height:5px;accent-color:#d6b7ff}footer{text-align:center;color:#9795aa;font-size:13px}
+@media(max-width:520px){main{margin:0 auto;padding:14px}section{padding:18px}form{flex-wrap:wrap}form input{flex-basis:100%}form button{width:100%}header strong{font-size:17px}}
+</style>
+<main><header><strong>Станция Лайт 2</strong><small id="status">Подключение…</small></header>
+<section class="player"><div class="row"><small id="source"></small><small id="mode"></small></div>
+<div class="disc"></div><h1 id="title">Загрузка…</h1><p id="artist"></p>
+<progress id="progress" value="0" max="1"></progress>
+<div class="controls">
+<button data-cmd="prev" aria-label="Предыдущий"><svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM19 5v14L9 12z"/></svg></button>
+<button id="toggle" class="primary" aria-label="Воспроизвести"><svg viewBox="0 0 24 24"><path id="icon" d="M6 3v18l15-9z"/></svg></button>
+<button data-cmd="next" aria-label="Следующий"><svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM5 5v14l10-7z"/></svg></button></div>
+<div class="row"><label for="vol">Громкость</label><input id="vol" type="range" min="0" max="100"><output id="pct"></output></div></section>
+<section><label for="query">Найти и включить</label>
+<form><input id="query" placeholder="Исполнитель и название песни" required maxlength="120"><button class="primary">Включить</button></form>
+<div id="msg" role="status"></div><small id="last"></small></section>
+<footer>Spotify → YouTube Music · Только песни</footer></main>
+<script>
+const $=id=>document.getElementById(id)
+let busy=false,drag=false,online=false
+function lock(){document.querySelectorAll('button,input').forEach(e=>e.disabled=busy||!online)}
+async function update(){
+ try{
+  const s=await (await fetch('/state')).json()
+  online=true
+  $('status').textContent='● На связи'
+  $('source').textContent=s.source==='YTM'?'YouTube Music':'Spotify'
+  $('mode').textContent=s.playing?'Играет':s.title?'На паузе':s.ready?'Готова':'Spotify недоступен'
+  $('title').textContent=s.title||'Нет активного трека'
+  $('artist').textContent=s.artist||''
+  $('progress').value=s.duration?s.position/s.duration:0
+  $('toggle').dataset.cmd=s.playing?'pause':'play'
+  $('toggle').ariaLabel=s.playing?'Пауза':'Воспроизвести'
+  $('icon').setAttribute('d',s.playing?'M5 4h5v16H5zM14 4h5v16h-5z':'M6 3v18l15-9z')
+  if(!drag){$('vol').value=s.volume;$('pct').value=s.volume+'%'}
+  $('last').textContent='Последний поиск · '+s.result
+ }catch{online=false;$('status').textContent='Нет связи с колонкой'}
+ lock()
+}
+async function send(action,value){
+ if(busy)return
+ busy=true;lock();$('msg').textContent=action==='search'?'Ищу песню…':''
+ try{
+  const r=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})})
+  $('msg').textContent=r.ok?'':r.status===400?'Проверь текст запроса.':'Команда не выполнена. Проверь источник и последний поиск.'
+ }catch{$('msg').textContent='Панель недоступна'}
+ busy=false;drag=false;await update()
+}
+document.querySelectorAll('.controls button').forEach(b=>b.onclick=()=>send(b.dataset.cmd))
+$('vol').oninput=e=>{drag=true;$('pct').value=e.target.value+'%'}
+$('vol').onchange=e=>send('volume',Number(e.target.value))
+document.querySelector('form').onsubmit=e=>{e.preventDefault();send('search',$('query').value)}
+lock();update();setInterval(()=>{if(!busy&&!document.hidden)update()},3000)
+</script></html>

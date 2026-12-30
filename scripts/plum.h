@@ -17,9 +17,13 @@ static void plum_line(int fd, char *line) {
         if (!use_yandex()) set_ducking(1,t);
     } else if (str_equal(s, "IDLE")) {
         plum_listening = 0;
+        if(g_tts_hold_until_ms>t && !g_tts_speaking_seen)return;
+        g_tts_hold_until_ms=0;
+        g_tts_speaking_seen=0;
         set_alsa_yield(0,t);
         set_ducking(0,t);
     } else if (str_len(s) >= 8 && mem_equal(s,"SPEAKING",8)) {
+        if(g_tts_hold_until_ms>t)g_tts_speaking_seen=1;
         if (t < cancel_alice_until_ms) send_cancel_alice(fd);
         else if (!use_yandex()) {
             set_ducking(1,t);

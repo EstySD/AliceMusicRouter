@@ -9,8 +9,14 @@ static void replace_music(void) {
     replace_step=0;
 }
 
+static int yt_active(void) {
+    int f=sys_open(YT_DIR "active",0,0);
+    if(f<0)return 0;
+    sys_close(f);
+    return 1;
+}
 static int yt_ready(void) {
-    if (voice_mode != VOICE_MODE_SPOTIFY || !use_yandex()) return 0;
+    if (voice_mode != VOICE_MODE_SPOTIFY || (!use_yandex() && !yt_active())) return 0;
     int fd=sys_open(YT_DIR "available",0,0);
     if(fd<0) return 0;
     char buf[16];
@@ -88,6 +94,18 @@ static void yt_confirm(int fd) {
     }
 }
 
+static int yt_transport(const char *s) {
+    if(!yt_active())return 0;
+    const char *action=0;
+    if(str_equal(s,"стоп"))action="stop";
+    else if(str_equal(s,"пауза")||str_equal(s,"поставь на паузу"))action="pause";
+    else if(str_equal(s,"дальше")||str_equal(s,"следующий трек")||str_equal(s,"следующая песня"))action="next";
+    else if(str_equal(s,"назад")||str_equal(s,"предыдущий трек"))action="previous";
+    else if(str_equal(s,"продолжи")||str_equal(s,"играй")||str_equal(s,"продолжай"))action="resume";
+    if(!action)return 0;
+    yt_control(action,"");
+    return 1;
+}
 static void yt_route(const char *lower_buf) {
     if(is_yandex_music_preference(lower_buf) || str_contains(lower_buf,"волну")){
         yt_control("stop","");

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Match first, then request the native handoff before starting playback.
+# The original Alice request stays live until the second player confirms playback.
 set -u
 umask 077
 base=/data/alicespotify-plum
@@ -9,9 +9,14 @@ client=$run/bin/ytm-alice
 export YTM_ALICE_DATA="$run/state" YTM_ALICE_WEB_ADDR=off YTM_ALICE_CAST=0
 export HTTPS_PROXY=socks5://127.0.0.1:28081 NO_PROXY=127.0.0.1,localhost
 export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt GOMAXPROCS=1
+export GOMEMLIMIT=12MiB
 mode=$base/var/horohi.soloist/requests/mode_state
+needed() {
+    [ ! -e "$r/ready" ] || [ -e "$run/active" ] ||
+        [ "$(cat "$run/until" 2>/dev/null || echo 0)" -gt "$(cut -d. -f1 /proc/uptime)" ]
+}
 eligible() {
-    [ ! -e "$r/ready" ] && [ ! -e "$base/router-disabled" ] &&
+    needed && [ ! -e "$base/router-disabled" ] &&
     [ "$(cat "$mode" 2>/dev/null)" = spotify ] &&
     kill -0 "$(cat "$r/hy.pid" 2>/dev/null)" 2>/dev/null
 }
@@ -39,7 +44,7 @@ watch() {
             next=0
         elif ! alive; then
             rm -f "$run/available" "$run/active"
-            if ! pidof ytm-alice >/dev/null && awk '/MemAvailable:/{exit ($2<54000)}' /proc/meminfo; then
+            if ! pidof ytm-alice >/dev/null && awk '/MemAvailable:/{exit ($2<36000)}' /proc/meminfo; then
                 if [ ! -x "$client" ]; then
                     gzip -dc "$base/router/client.tgz" | tar -xof - -C "$run" || exit 1
                 fi
@@ -72,6 +77,7 @@ match_track() {
         gsub(/ё/,"е",s)
         gsub(/[[:space:],.!?():_-]+|—|–/," ",s)
         gsub(/^ +| +$/,"",s)
+        gsub(/ you /," u ",s)
         return s
     }
     BEGIN {
@@ -81,6 +87,8 @@ match_track() {
         if(!length(q)) exit
     }
     {
+        if ($0 !~ /^[{]"tracks":\[/) next
+        sub(/\],"[[:alpha:]_]+":.*/,"")
         count=split($0,rows,/[{]"id":"/)
         for(j=2;j<=count;j++) {
             split(rows[j],f,/"/)
@@ -88,22 +96,66 @@ match_track() {
             t=norm(f[5]); a=norm(f[9])
             if(t=="" || a=="") continue
             if(a=="face" && q~/^фейс | фейс$/) a="фейс"
-            if(q==a " " t || q==t " " a) {print f[1];exit}
+            split(f[9],credits,/, /)
+            primary=norm(credits[1])
+            if(q==a " " t || q==t " " a || q==primary " " t || q==t " " primary) {print f[1];exit}
+            short=tolower(f[5])
+            if(short !~ /remix|slowed|sped up|cover|phonk/ && sub(/ [(](feat[.]?|ft[.]?) [^()]+[)]$/,"",short)){
+                short=norm(short)
+                if(q==primary " " short || q==short " " primary){print f[1];exit}
+            }
             if(!best && q==t) best=f[1]
             if(!artist && q==a && t!~/remix|phonk|фонк|cover|slowed|sped up|ремикс/) artist=f[1]
         }
     }
     END {if(!j || j>count) print (best ? best : artist)}'
 }
+song_search() {
+    reply=$("$client" --json search "$1" 2>/dev/null) || return 2
+    case "$reply" in
+        '{"tracks":['*']}'|'{"tracks":['*'],'*'}'|'{"tracks":null}') ;;
+        *) return 2 ;;
+    esac
+    printf '%s\n' "$reply" | match_track "$2"
+}
 lookup() {
-    result=$("$client" --json search "$1" 2>/dev/null | match_track "$1")
+    result=$(song_search "$1" "$1") || return 2
     if [ -n "$result" ]; then printf '%s' "$result"; return; fi
-    video=$base/router/video
-    [ -x "$video" ] || return 1
-    "$video" request "$1" |
-        "$base/share/horohi.soloist/bin/curl" --proxy "$HTTPS_PROXY" --cacert "$SSL_CERT_FILE" -fs -m 3 \
-            -A Mozilla/5.0 -H 'Content-Type: application/json' --data-binary @- https://www.youtube.com/youtubei/v1/search |
-        "$video" select "$1"
+    alt=$(printf '%s' "$1" | sed 's/ you / u /g')
+    [ "$alt" != "$1" ] || return 1
+    result=$(song_search "$alt" "$1") || return 2
+    [ -n "$result" ] || return 1
+    printf '%s' "$result"
+}
+warmup() {
+    echo $(( $(cut -d. -f1 /proc/uptime) + 35 )) > "$run/until.$$"
+    mv "$run/until.$$" "$run/until"
+    for pass in $(seq 1 50); do
+        eligible || return 1
+        if alive && [ -f "$run/available" ]; then return 0; fi
+        sleep 0.2
+    done
+    return 1
+}
+miss() {
+    BASE_DIR=$base/share/horohi.soloist
+    SOLOIST_BIN=$BASE_DIR/bin/soloist
+    GENERATION=$2
+    . "$BASE_DIR/scripts/request_state.sh" || return 1
+    request_current && warmup && request_current || return 1
+    song_id=$(lookup "$1") || {
+        [ "$?" = 1 ] || return 1
+        request_current || return 1
+        echo '[router] YouTube Music: no matching song' >> /tmp/soloist-search.log
+        return 44
+    }
+    if [ -z "$song_id" ]; then
+        return 1
+    fi
+    request_lock 8 25 && request_current && eligible || return 1
+    . "$BASE_DIR/scripts/switch.sh" || return 1
+    spotify_switch || return 1
+    do_action play "$1" "miss-$GENERATION" "$song_id"
 }
 do_action() {
     alive || return 1
@@ -116,13 +168,13 @@ do_action() {
                 "$client" stop >/dev/null 2>&1 || return 1
                 rm -f "$run/active"
             fi
-            id=$(lookup "$2")
+            id=${4:-$(lookup "$2")}
             eligible && [ "$(cat "$run/request")" = "$3" ] || return 1
             if [ -z "$id" ]; then
                 if [ -f "$run/active" ]; then "$client" stop >/dev/null 2>&1; rm -f "$run/active"; fi
                 return 1
             fi
-            set -- play "https://music.youtube.com/watch?v=$id" "$3" ;;
+            set -- play "https://music.youtube.com/watch?v=$id" "$3" "${4:-}" ;;
         pause|stop) echo "$3" > "$run/request"; [ -f "$run/active" ] || return 1 ;;
         resume|previous|next) [ -f "$run/active" ] || return 1 ;;
         *) return 1 ;;
@@ -130,6 +182,7 @@ do_action() {
     echo "$3" > "$run/request"
     case "$1" in
         play|resume|next|previous)
+            if [ -z "${4:-}" ]; then
             echo "$3" > "$run/pending.new"
             mv "$run/pending.new" "$run/pending"
             tries=0
@@ -138,6 +191,7 @@ do_action() {
                 sleep 0.1
                 tries=$((tries+1))
             done
+            fi
             if [ "$1" = play ] || [ "$1" = resume ]; then
                 . "$base/share/horohi.soloist/scripts/switch.sh" || return 1
                 wait_quiet || return 1
@@ -146,7 +200,7 @@ do_action() {
     esac
     "$client" "$1" "$2" >/dev/null 2>&1 || return 1
     i=0
-    while [ "$i" -lt 24 ] && eligible && [ "$(cat "$run/request")" = "$3" ]; do
+    while [ "$i" -lt 24 ] && { [ "$1" = stop ] || eligible; } && [ "$(cat "$run/request")" = "$3" ]; do
         state=$("$client" --json status 2>/dev/null | cut -c1-120)
         case "$1:$state" in
             stop:*'"status":"stopped"'*) rm -f "$run/active"; return 0 ;;
@@ -163,8 +217,18 @@ do_action() {
         i=$((i+1))
     done
     if [ "$(cat "$run/request")" = "$3" ]; then "$client" stop >/dev/null 2>&1; rm -f "$run/active"; fi
+    return 1
 }
 case "$1" in
+    panel)
+        [ -f "$run/active" ] || exit 1
+        case "$2" in
+            pause|stop) do_action "$2" "" "panel-$$" ;;
+            previous|next|resume) do_action "$2" "" "panel-$$" panel ;;
+            *) exit 2 ;;
+        esac ;;
+    miss) set +u; miss "$2" "$3" ;;
+    probe) warmup && lookup "$2" ;;
     lookup) lookup "$2" ;;
     match) match_track "$2" ;;
     watch) watch "$2" ;;

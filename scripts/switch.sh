@@ -22,6 +22,9 @@ wait_quiet() {
 }
 spotify_switch() {
     request_current || return 1
+    if [ -f /tmp/alicespotify-plum/youtube/active ]; then
+        sh /data/alicespotify-plum/router/router.sh action stop '' "switch-$GENERATION" || return 1
+    fi
     snapshot=$(request_cli now --json) || return 1
     case "$snapshot" in
         *'"is_active":true'*)

@@ -13,6 +13,21 @@ echo 'state: RUNNING' > "$tmp/pcm"
 client=mock
 alive(){ return 0; }
 eligible(){ return 0; }
+(
+    mock(){ echo '{"tracks":[]}'; }
+    rc=0
+    lookup test || rc=$?
+    test "$rc" = 1
+    mock(){ return 1; }
+    rc=0
+    lookup test || rc=$?
+    test "$rc" = 2
+    mock(){ echo '{"error":"offline"}'; }
+    rc=0
+    lookup test || rc=$?
+    test "$rc" = 2
+)
+echo 'PASS empty vs failed search'
 lookup(){ echo fake; }
 mock(){
     case "$1" in
@@ -41,6 +56,18 @@ do_action stop '' 103 || :
 if wait "$job"; then exit 1; fi
 test "$(grep -c '^play$' "$run/events")" = 1
 echo 'PASS cancellation'
+
+rm -f "$run/active" "$run/pending"
+wait_quiet(){ return 0; }
+do_action play query miss-105 abc12345678
+test "$(cat "$run/confirmed")" = miss-105
+test ! -f "$run/pending"
+echo 'PASS preselected song'
+fixture='{"tracks":[{"id":"abc12345678","title":"Example Artist - Are U Here","artists":"Other"}],"videos":[{"id":"xyz12345678","title":"Only Video","artists":"Other"}]}'
+test "$(echo "$fixture" | match_track 'example artist are you here')" = abc12345678
+test -z "$(echo "$fixture" | match_track 'only video')"
+test -z "$(echo "$fixture" | match_track 'are u here')"
+echo 'PASS title, video exclusion and wrong artist'
 
 . "$base/share/horohi.soloist/scripts/switch.sh"
 request_current(){ test ! -f "$tmp/cancel"; }
